@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>日常チェック記録アプリ</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827ee;
+      --accent: #22c55e;
+      --accent-weak: #86efac;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --border: #1f2937;
+      --danger: #ef4444;
+    }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo;
+      background: linear-gradient(120deg, #0b1020, #0f172a);
+      color: var(--text);
+      display: grid;
+      place-items: start center;
+      padding: 24px;
+    }
+    .app {
+      width: min(780px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px clamp(16px, 4vw, 28px);
+      box-shadow: 0 10px 30px rgba(0,0,0,.35);
+      backdrop-filter: blur(6px);
+    }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    header .logo { font-size: 26px; }
+    header h1 { font-size: clamp(18px, 2.4vw, 22px); margin: 0; font-weight: 700; }
+    header .today { color: var(--muted); font-size: 12px; margin-left: auto; }
+
+    .card { border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: #0b1221aa; }
+    .checks { display: grid; gap: 10px; margin: 8px 0 12px; }
+    .check { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background:#0d1426; }
+    .check input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); }
+    .check label { font-size: 16px; user-select: none; flex: 1; }
+    .check button { background: transparent; border: none; color: var(--muted); cursor: pointer; }
+    .check button:hover { color: var(--danger); }
+
+    .add-item { display: flex; gap: 10px; margin: 10px 0; }
+    .add-item input { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); }
+    .add-item button { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #000; font-weight: bold; cursor: pointer; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 4px; }
+    button { border: 1px solid var(--border); background: #101826; color: var(--text); padding: 10px 14px; border-radius: 10px; cursor: pointer; }
+    .primary { background: linear-gradient(180deg, #1fb46b, #159957); border-color: #128351; }
+    .danger { background: #4b0f0f; border-color: #7f1d1d; }
+
+    .history { margin-top: 14px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid var(--border); padding: 10px; font-size: 14px; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    tbody tr:hover { background: rgba(255,255,255,0.02); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="logo">🔒🪟💡</div>
+      <h1>日常チェック記録</h1>
+      <div class="today" id="today"></div>
+    </header>
+
+    <section class="card">
+      <div class="checks" id="checklist"></div>
+      <div class="add-item">
+        <input type="text" id="newItemInput" placeholder="新しい項目を追加" />
+        <button id="addItemBtn">追加</button>
+      </div>
+      <div class="actions">
+        <button class="primary" id="saveBtn">記録する</button>
+      </div>
+    </section>
+
+    <section class="history">
+      <h2>履歴</h2>
+      <div class="actions">
+        <button id="exportBtn">CSV保存</button>
+        <button class="danger" id="clearHistoryBtn">履歴削除</button>
+      </div>
+      <div class="card">
+        <table>
+          <thead>
+            <tr><th>日時</th><th>項目</th><th>実行</th></tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY_ITEMS = 'checkItems';
+    const STORAGE_KEY_RECORDS = 'checkRecords';
+
+    const checklist = document.getElementById('checklist');
+    const newItemInput = document.getElementById('newItemInput');
+    const addItemBtn = document.getElementById('addItemBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const historyBody = document.getElementById('historyBody');
+    const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+    const exportBtn = document.getElementById('exportBtn');
+
+    function loadItems() {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY_ITEMS)) || ['鍵の施錠','窓の施錠','部屋の消灯'];
+    }
+
+    function saveItems(items) {
+      localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items));
+    }
+
+    function loadRecords() {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY_RECORDS)) || [];
+    }
+
+    function saveRecords(records) {
+      localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
+    }
+
+    function renderChecklist() {
+      const items = loadItems();
+      checklist.innerHTML = '';
+      items.forEach((item, index) => {
+        const div = document.createElement('div');
+        div.className = 'check';
+        div.innerHTML = `
+          <input type="checkbox" id="item-${index}" />
+          <label for="item-${index}">${item}</label>
+          <div>
+            <button onclick="editItem(${index})">✏️</button>
+            <button onclick="deleteItem(${index})">🗑️</button>
+          </div>`;
+        checklist.appendChild(div);
+      });
+    }
+
+    function editItem(index) {
+      const items = loadItems();
+      const newName = prompt('項目名を編集:', items[index]);
+      if (newName && newName.trim()) {
+        items[index] = newName.trim();
+        saveItems(items);
+        renderChecklist();
+      }
+    }
+
+    function deleteItem(index) {
+      if (confirm('この項目を削除しますか？')) {
+        const items = loadItems();
+        items.splice(index, 1);
+        saveItems(items);
+        renderChecklist();
+      }
+    }
+
+    function renderHistory() {
+      const records = loadRecords();
+      historyBody.innerHTML = '';
+      records.slice().reverse().forEach(rec => {
+        rec.items.forEach(i => {
+          const row = document.createElement('tr');
+          row.innerHTML = `<td>${new Date(rec.ts).toLocaleString()}</td><td>${i.name}</td><td>${i.checked ? '✔' : '—'}</td>`;
+          historyBody.appendChild(row);
+        });
+      });
+    }
+
+    addItemBtn.addEventListener('click', () => {
+      const newItem = newItemInput.value.trim();
+      if (!newItem) return;
+      const items = loadItems();
+      if (!items.includes(newItem)) {
+        items.push(newItem);
+        saveItems(items);
+        renderChecklist();
+        newItemInput.value = '';
+      }
+    });
+
+    saveBtn.addEventListener('click', () => {
+      const checkboxes = checklist.querySelectorAll('input[type="checkbox"]');
+      const record = {
+        ts: Date.now(),
+        items: Array.from(checkboxes).map(c => ({ name: c.nextElementSibling.textContent, checked: c.checked }))
+      };
+      const records = loadRecords();
+      records.push(record);
+      saveRecords(records);
+      renderHistory();
+    });
+
+    clearHistoryBtn.addEventListener('click', () => {
+      if (confirm('履歴をすべて削除しますか？')) {
+        localStorage.removeItem(STORAGE_KEY_RECORDS);
+        renderHistory();
+      }
+    });
+
+    exportBtn.addEventListener('click', () => {
+      const records = loadRecords();
+      if (records.length === 0) return alert('履歴がありません。');
+      const csv = ['日時,項目,実行'];
+      records.forEach(rec => {
+        rec.items.forEach(i => {
+          csv.push(`${new Date(rec.ts).toLocaleString()},${i.name},${i.checked ? '✔' : '—'}`);
+        });
+      });
+      // ✅ UTF-8 BOM付きで出力（Excel対応）
+      const blob = new Blob(["\uFEFF" + csv.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'check_history.csv';
+      a.click();
+    });
+
+    function tick() {
+      const now = new Date();
+      document.getElementById('today').textContent = new Intl.DateTimeFormat('ja-JP', { dateStyle:'full', timeStyle:'medium' }).format(now);
+      requestAnimationFrame(()=>setTimeout(tick,1000));
+    }
+
+    renderChecklist();
+    renderHistory();
+    tick();
+  </script>
+</body>
+</html>
